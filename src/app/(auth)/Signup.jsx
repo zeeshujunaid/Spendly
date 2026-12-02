@@ -12,7 +12,16 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { colors } from "../constant/theme";
+const colors = {
+  primary: "#10B981",
+  primaryDark: "#047857",
+  primarySoft: "#D1FAE5",
+  bg: "#F6F8FA",
+  card: "#FFFFFF",
+  text: "#0F172A",
+  muted: "#64748B",
+  border: "#E2E8F0",
+};
 
 export default function Signup() {
   const router = useRouter();
@@ -106,7 +115,7 @@ export default function Signup() {
 
           <TouchableOpacity
             style={styles.btn}
-            onPress={() => router.replace("/home")}
+            onPress={() => router.replace("/(tabs)/Home")}
           >
             <Text style={styles.btnText}>Sign Up</Text>
           </TouchableOpacity>

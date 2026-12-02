@@ -1,31 +1,25 @@
 import React from "react";
 import { View, StyleSheet } from "react-native";
-import { colors } from "../constant/theme";
 
-export default function ProgressBar({ percent, color }) {
+export default function ProgressBar({ percent = 0, color, height = 8 }) {
   const p = Math.min(Math.max(percent, 0), 100);
   const barColor =
     color ||
-    (percent >= 100
-      ? colors.danger
-      : percent >= 80
-        ? colors.warn
-        : colors.primary);
+    (percent >= 100 ? "#EF4444" : percent >= 80 ? "#F59E0B" : "#10B981");
   return (
-    <View style={styles.track}>
+    <View style={[styles.track, { height, borderRadius: height }]}>
       <View
-        style={[styles.fill, { width: `${p}%`, backgroundColor: barColor }]}
+        style={{
+          width: `${p}%`,
+          height: "100%",
+          borderRadius: height,
+          backgroundColor: barColor,
+        }}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  track: {
-    height: 8,
-    borderRadius: 8,
-    backgroundColor: colors.border,
-    overflow: "hidden",
-  },
-  fill: { height: "100%", borderRadius: 8 },
+  track: { backgroundColor: "#E2E8F0", overflow: "hidden" },
 });

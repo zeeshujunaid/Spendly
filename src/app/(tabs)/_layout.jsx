@@ -1,46 +1,87 @@
-import { Tabs } from "expo-router";
+import React from "react";
+import { View, TouchableOpacity, StyleSheet } from "react-native";
+import { Tabs, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../constant/theme";
 
 const icons = {
-  home: ["home", "home-outline"],
-  transactions: ["swap-horizontal-bold", "swap-horizontal"],
-  analytics: ["chart-box", "chart-box-outline"],
-  budget: ["wallet", "wallet-outline"],
-  profile: ["account", "account-outline"],
+  Home: ["home", "home-outline"],
+  Activity: ["clipboard-text-clock", "clipboard-text-clock-outline"],
+  Family: ["account-group", "account-group-outline"],
+  Insight: ["chart-areaspline", "chart-areaspline"],
 };
 
 export default function TabsLayout() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: colors.primaryDark,
-        tabBarInactiveTintColor: colors.muted,
+        tabBarActiveTintColor: "#047857",
+        tabBarInactiveTintColor: "#94A3B8",
         tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
         tabBarStyle: {
-          height: 60 + insets.bottom,
+          height: 62 + insets.bottom,
           paddingBottom: insets.bottom + 6,
           paddingTop: 6,
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
+          backgroundColor: "#fff",
+          borderTopColor: "#E2E8F0",
         },
-        tabBarIcon: ({ focused, color }) => (
-          <MaterialCommunityIcons
-            name={icons[route.name][focused ? 0 : 1]}
-            size={24}
-            color={color}
-          />
-        ),
+        tabBarIcon: ({ focused, color }) => {
+          const pair = icons[route.name] || ["plus", "plus"];
+          return (
+            <MaterialCommunityIcons
+              name={pair[focused ? 0 : 1]}
+              size={24}
+              color={color}
+            />
+          );
+        },
       })}
     >
-      <Tabs.Screen name="home" options={{ title: "Home" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Transactions" }} />
-      <Tabs.Screen name="analytics" options={{ title: "Analytics" }} />
-      <Tabs.Screen name="budget" options={{ title: "Budget" }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile" }} />
+      <Tabs.Screen name="Home" options={{ title: "Home" }} />
+      <Tabs.Screen name="Activity" options={{ title: "Activity" }} />
+
+      {/* Center Add button: tab nahi kholta, modal kholta hai */}
+      <Tabs.Screen
+        name="Add"
+        options={{
+          title: "Add",
+          tabBarButton: () => (
+            <View style={styles.addWrap}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={styles.addBtn}
+                onPress={() => router.push("/add-expense")}
+              >
+                <MaterialCommunityIcons name="plus" size={30} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          ),
+        }}
+      />
+
+      <Tabs.Screen name="Family" options={{ title: "Family" }} />
+      <Tabs.Screen name="Insight" options={{ title: "Insight" }} />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  addWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
+  addBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "#10B981",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 5,
+    shadowColor: "#047857",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+  },
+});
