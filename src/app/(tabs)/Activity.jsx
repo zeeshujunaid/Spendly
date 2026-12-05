@@ -3,6 +3,7 @@ import { View, Text, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Segmented from "../components/Segmented";
 import ExpenseRow from "../components/ExpenseRow";
+import Cards from "../components/Cards";
 
 // Static data
 const personal = [
@@ -121,16 +122,7 @@ export default function Activity() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.top}>
-        <Text style={styles.title}>Activity</Text>
-        <Segmented options={options} value={scope} onChange={setScope} />
-        <View style={styles.totalCard}>
-          <Text style={styles.totalLabel}>
-            {scope === "personal"
-              ? "Your personal spending"
-              : "Junaid Family spending"}
-          </Text>
-          <Text style={styles.totalValue}>${total}</Text>
-        </View>
+        <Cards/>
       </View>
 
       <ScrollView

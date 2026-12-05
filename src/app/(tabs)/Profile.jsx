@@ -95,7 +95,7 @@ const data = {
 
 const money = (n) => "$" + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-export default function Insight() {
+export default function Profile() {
   const [scope, setScope] = useState("personal");
   const d = data[scope];
   const saved = d.income - d.spent;

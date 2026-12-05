@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
@@ -45,14 +44,15 @@ const styles = StyleSheet.create({
   wrap: {
     backgroundColor: "#F3F4EC",
     paddingHorizontal: 20,
-    paddingBottom: 20,
+    height: 110,
+    // paddingBottom: 10,
   },
 
   top: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: 18,
+    // marginBottom: 18,
   },
   greeting: { flex: 1, marginRight: 12 },
   hi: { fontSize: 15, color: "#1B2438", fontWeight: "500" },

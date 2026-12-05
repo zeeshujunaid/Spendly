@@ -64,7 +64,7 @@ export default function TabsLayout() {
       />
 
       <Tabs.Screen name="Family" options={{ title: "Family" }} />
-      <Tabs.Screen name="Insight" options={{ title: "Insight" }} />
+      <Tabs.Screen name="Profile" options={{ title: "Profile" }} />
     </Tabs>
   );
 }
