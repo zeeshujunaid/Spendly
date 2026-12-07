@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+
 import {
   View,
   Text,
@@ -8,8 +9,8 @@ import {
   ScrollView,
   Platform,
   StyleSheet,
-  Alert,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,27 +28,12 @@ import { auth } from "../Utils/Firebase";
 const colors = {
   primary: "#10B981",
   primaryDark: "#047857",
-  primarySoft: "#D1FAE5",
   bg: "#F6F8FA",
   card: "#FFFFFF",
   text: "#0F172A",
   muted: "#64748B",
   border: "#E2E8F0",
 };
-
-// Field component OUTSIDE Signup
-const Field = ({ icon, ...props }) => (
-  <View style={styles.field}>
-    <MaterialCommunityIcons name={icon} size={20} color={colors.muted} />
-
-    <TextInput
-      style={styles.input}
-      placeholderTextColor={colors.muted}
-      underlineColorAndroid="transparent"
-      {...props}
-    />
-  </View>
-);
 
 export default function Signup() {
   const router = useRouter();
@@ -60,7 +46,13 @@ export default function Signup() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  // =========================================
+  // SIGNUP
+  // =========================================
+
   const handleSignup = async () => {
+    if (loading) return;
+
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
 
@@ -70,10 +62,7 @@ export default function Signup() {
     }
 
     if (password.length < 6) {
-      Alert.alert(
-        "Weak password",
-        "Password must be at least 6 characters long.",
-      );
+      Alert.alert("Weak password", "Password must be at least 6 characters.");
       return;
     }
 
@@ -85,44 +74,68 @@ export default function Signup() {
     try {
       setLoading(true);
 
-      // 1. Create Firebase account
+      // 1. Create Firebase Authentication account
+
       const credential = await createUserWithEmailAndPassword(
         auth,
         cleanEmail,
         password,
       );
 
-      // 2. Save user's name
-      await updateProfile(credential.user, {
-        displayName: cleanName,
-      });
+      const user = credential.user;
+
+      // 2. Save user's name in Firebase Auth profile
+      //    (in its own try/catch: if this fails, the account already exists,
+      //     so we must still continue to email verification)
+
+      try {
+        await updateProfile(user, {
+          displayName: cleanName,
+        });
+      } catch (profileError) {
+        console.log(
+          "Update profile error:",
+          profileError.code,
+          profileError.message,
+        );
+      }
 
       // 3. Send verification email
+
       let emailSent = true;
 
       try {
-        await sendEmailVerification(credential.user);
+        await sendEmailVerification(user);
       } catch (emailError) {
         emailSent = false;
-        console.log("Verification email error:", emailError);
+
+        console.log(
+          "Verification email error:",
+          emailError.code,
+          emailError.message,
+        );
       }
 
-      // 4. Navigate to verification screen
+      // 4. Navigate to VerifyEmail
+      //    NOTE: path must match your file name exactly (Verifyemail.js)
+
       router.replace({
         pathname: "/Verifyemail",
         params: {
+          name: cleanName,
           email: cleanEmail,
           emailSent: emailSent ? "true" : "false",
         },
       });
     } catch (error) {
-      console.log("Signup error:", error);
+      console.log("Signup error:", error.code, error.message);
 
       let message = "Something went wrong. Please try again.";
 
       switch (error.code) {
         case "auth/email-already-in-use":
-          message = "This email is already registered. Please login.";
+          message =
+            "This email is already registered. Please login. If you never verified it, login will take you to verification.";
           break;
 
         case "auth/invalid-email":
@@ -134,7 +147,7 @@ export default function Signup() {
           break;
 
         case "auth/network-request-failed":
-          message = "Network error. Please check your internet connection.";
+          message = "Please check your internet connection.";
           break;
 
         case "auth/too-many-requests":
@@ -148,22 +161,27 @@ export default function Signup() {
     }
   };
 
+  // =========================================
+  // UI
+  // =========================================
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
-        style={styles.keyboard}
+        style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
           contentContainerStyle={styles.container}
-          keyboardShouldPersistTaps="always"
-          keyboardDismissMode="none"
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         >
           {/* Back Button */}
+
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/Login")
+            }
             style={styles.back}
             disabled={loading}
           >
@@ -175,6 +193,7 @@ export default function Signup() {
           </TouchableOpacity>
 
           {/* Heading */}
+
           <Text style={styles.title}>Create account</Text>
 
           <Text style={styles.sub}>
@@ -182,66 +201,104 @@ export default function Signup() {
           </Text>
 
           {/* Name */}
+
           <Text style={styles.label}>Full name</Text>
 
-          <Field
-            icon="account-outline"
-            placeholder="Your full name"
-            value={name}
-            onChangeText={setName}
-            autoCapitalize="words"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
+          <View style={styles.field}>
+            <MaterialCommunityIcons
+              name="account-outline"
+              size={20}
+              color={colors.muted}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="Your full name"
+              placeholderTextColor={colors.muted}
+              value={name}
+              onChangeText={setName}
+              autoCapitalize="words"
+              autoCorrect={false}
+              editable={!loading}
+            />
+          </View>
 
           {/* Email */}
+
           <Text style={styles.label}>Email</Text>
 
-          <Field
-            icon="email-outline"
-            placeholder="you@example.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            returnKeyType="next"
-          />
+          <View style={styles.field}>
+            <MaterialCommunityIcons
+              name="email-outline"
+              size={20}
+              color={colors.muted}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="you@example.com"
+              placeholderTextColor={colors.muted}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              editable={!loading}
+            />
+          </View>
 
           {/* Password */}
+
           <Text style={styles.label}>Password</Text>
 
-          <Field
-            icon="lock-outline"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!show}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
+          <View style={styles.field}>
+            <MaterialCommunityIcons
+              name="lock-outline"
+              size={20}
+              color={colors.muted}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="••••••••"
+              placeholderTextColor={colors.muted}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!show}
+              autoCapitalize="none"
+              editable={!loading}
+            />
+          </View>
 
           {/* Confirm Password */}
+
           <Text style={styles.label}>Confirm password</Text>
 
-          <Field
-            icon="lock-check-outline"
-            placeholder="••••••••"
-            value={confirm}
-            onChangeText={setConfirm}
-            secureTextEntry={!show}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="done"
-            onSubmitEditing={handleSignup}
-          />
+          <View style={styles.field}>
+            <MaterialCommunityIcons
+              name="lock-check-outline"
+              size={20}
+              color={colors.muted}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="••••••••"
+              placeholderTextColor={colors.muted}
+              value={confirm}
+              onChangeText={setConfirm}
+              secureTextEntry={!show}
+              autoCapitalize="none"
+              editable={!loading}
+            />
+          </View>
 
           {/* Show Password */}
+
           <TouchableOpacity
             style={styles.showRow}
-            onPress={() => setShow((prev) => !prev)}
-            activeOpacity={0.7}
+            onPress={() => setShow(!show)}
+            disabled={loading}
           >
             <MaterialCommunityIcons
               name={show ? "checkbox-marked" : "checkbox-blank-outline"}
@@ -253,6 +310,7 @@ export default function Signup() {
           </TouchableOpacity>
 
           {/* Signup Button */}
+
           <TouchableOpacity
             style={[styles.btn, loading && styles.disabledBtn]}
             onPress={handleSignup}
@@ -267,6 +325,7 @@ export default function Signup() {
           </TouchableOpacity>
 
           {/* Footer */}
+
           <View style={styles.footer}>
             <Text style={styles.footerText}>Pehle se account hai? </Text>
 
@@ -283,14 +342,14 @@ export default function Signup() {
   );
 }
 
+// =========================================
+// STYLES
+// =========================================
+
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: colors.bg,
-  },
-
-  keyboard: {
-    flex: 1,
   },
 
   container: {

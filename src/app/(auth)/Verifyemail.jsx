@@ -14,7 +14,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { reload, sendEmailVerification, signOut } from "firebase/auth";
 
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 
 import Toast from "react-native-toast-message";
 
@@ -29,68 +29,139 @@ const colors = {
   muted: "#64748B",
 };
 
+// =========================================
+// TIMEOUT HELPER (so the spinner never hangs forever)
+// =========================================
+
+const withTimeout = (promise, label, ms = 15000) => {
+  let timer;
+
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`${label} timed out. Check your connection.`);
+      err.code = "app/timeout";
+      reject(err);
+    }, ms);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+};
+
 export default function VerifyEmail() {
   const router = useRouter();
 
-  const { email, emailSent } = useLocalSearchParams();
+  const { name, email, emailSent } = useLocalSearchParams();
 
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
+
+  const userName = Array.isArray(name) ? name[0] : name;
+  const userEmail = Array.isArray(email) ? email[0] : email;
 
   // =========================================
   // CHECK EMAIL VERIFICATION
   // =========================================
 
   const checkVerification = async () => {
+    if (checking || resending) return;
+
     try {
       setChecking(true);
 
+      console.log("STEP 1: Verify button pressed");
+
       const user = auth.currentUser;
+
+      console.log("STEP 2: Current user:", user?.email);
 
       if (!user) {
         Toast.show({
           type: "error",
           text1: "Session expired",
-          text2: "Please login again.",
+          text2: "Please login or signup again.",
         });
 
         router.replace("/Login");
         return;
       }
 
-      // Refresh Firebase user
-      await reload(user);
+      // STEP 3: Reload Firebase user
+
+      console.log("STEP 3: Reload started");
+
+      await withTimeout(reload(user), "Checking verification");
+
+      console.log("STEP 4: Reload completed");
 
       const updatedUser = auth.currentUser;
 
-      // Check email verification
-      if (!updatedUser?.emailVerified) {
+      console.log("STEP 5: Email verified:", updatedUser?.emailVerified);
+
+      if (!updatedUser) {
+        throw new Error("Firebase user session not found.");
+      }
+
+      // STEP 6: Not verified yet -> stay on screen, do NOT delete account
+
+      if (!updatedUser.emailVerified) {
+        console.log("STEP 6: Email is NOT verified");
+
         Toast.show({
-          type: "error",
-          text1: "Email not verified",
-          text2: "Please verify your email first.",
+          type: "info",
+          text1: "Not verified yet",
+          text2: "Open the link in your email first, then try again.",
+          visibilityTime: 4000,
         });
 
         return;
       }
 
-      // Force refresh Firebase ID token
-      await updatedUser.getIdToken(true);
+      console.log("STEP 6: Email is verified");
 
-      // Firestore user document reference
+      // STEP 7: Validate signup parameters (fallback to auth profile)
+
+      const finalName = (userName || updatedUser.displayName || "").trim();
+      const finalEmail = (userEmail || updatedUser.email || "").trim();
+
+      console.log("STEP 7: Signup params:", {
+        name: finalName,
+        email: finalEmail,
+      });
+
+      if (!finalName || !finalEmail) {
+        throw new Error("Signup information is missing. Please signup again.");
+      }
+
+      // STEP 8: Refresh token so email_verified claim reaches Firestore rules
+
+      console.log("STEP 8: Token refresh started");
+
+      await withTimeout(updatedUser.getIdToken(true), "Refreshing session");
+
+      console.log("STEP 9: Token refresh completed");
+
+      // STEP 10: Create Firestore document
+
+      console.log("STEP 10: Firestore document creation started");
+
       const userRef = doc(firestore, "users", updatedUser.uid);
 
-      // Check whether document already exists
-      const userSnapshot = await getDoc(userRef);
+      await withTimeout(
+        setDoc(
+          userRef,
+          {
+            uid: updatedUser.uid,
+            name: finalName,
+            email: finalEmail.toLowerCase(),
+            emailVerified: true,
+            createdAt: serverTimestamp(),
+          },
+          { merge: true },
+        ),
+        "Saving your profile",
+      );
 
-      if (!userSnapshot.exists()) {
-        await setDoc(userRef, {
-          uid: updatedUser.uid,
-          name: updatedUser.displayName || "",
-          email: updatedUser.email,
-          createdAt: serverTimestamp(),
-        });
-      }
+      console.log("STEP 11: Firestore document created successfully");
 
       Toast.show({
         type: "success",
@@ -98,18 +169,34 @@ export default function VerifyEmail() {
         text2: "Your Spendly account is ready.",
       });
 
-      // Navigate to Home
+      console.log("STEP 12: Navigating to Home");
+
       router.replace("/(tabs)/Home");
     } catch (error) {
-      console.log("Verification error:", error.code, error.message);
+      console.log("VERIFICATION ERROR:", error.code, error.message);
 
+      let message = error.message || "Something went wrong. Please try again.";
+
+      if (error.code === "permission-denied") {
+        message =
+          "Permission denied. Please wait a moment and try again, or check your Firestore rules.";
+      } else if (
+        error.code === "unavailable" ||
+        error.code === "auth/network-request-failed"
+      ) {
+        message = "Network problem. Please check your internet and try again.";
+      }
+
+      // Account is NOT deleted. User can simply retry.
       Toast.show({
         type: "error",
-        text1: error.code || "Something went wrong",
-        text2: error.message || "Please try again.",
+        text1: "Couldn't complete verification",
+        text2: message,
         visibilityTime: 5000,
       });
     } finally {
+      console.log("VERIFY FINALLY: Loading stopped");
+
       setChecking(false);
     }
   };
@@ -119,8 +206,12 @@ export default function VerifyEmail() {
   // =========================================
 
   const resendVerification = async () => {
+    if (checking || resending) return;
+
     try {
       setResending(true);
+
+      console.log("RESEND STEP 1: Started");
 
       const user = auth.currentUser;
 
@@ -128,14 +219,16 @@ export default function VerifyEmail() {
         Toast.show({
           type: "error",
           text1: "Session expired",
-          text2: "Please login again.",
+          text2: "Please login or signup again.",
         });
 
         router.replace("/Login");
         return;
       }
 
-      await sendEmailVerification(user);
+      await withTimeout(sendEmailVerification(user), "Sending email");
+
+      console.log("RESEND STEP 2: Email sent");
 
       Toast.show({
         type: "success",
@@ -143,12 +236,14 @@ export default function VerifyEmail() {
         text2: "A new verification link has been sent.",
       });
     } catch (error) {
-      console.log("Resend email error:", error.code, error.message);
+      console.log("RESEND ERROR:", error.code, error.message);
 
       let message = "Could not send verification email.";
 
       if (error.code === "auth/too-many-requests") {
         message = "Too many requests. Please wait and try again.";
+      } else if (error.code === "app/timeout") {
+        message = error.message;
       }
 
       Toast.show({
@@ -168,11 +263,9 @@ export default function VerifyEmail() {
   const goToLogin = async () => {
     try {
       await signOut(auth);
-
-      router.replace("/Login");
     } catch (error) {
       console.log("Sign out error:", error);
-
+    } finally {
       router.replace("/Login");
     }
   };
@@ -184,8 +277,6 @@ export default function VerifyEmail() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.container}>
-        {/* Email Icon */}
-
         <View style={styles.iconCircle}>
           <MaterialCommunityIcons
             name="email-check-outline"
@@ -194,27 +285,19 @@ export default function VerifyEmail() {
           />
         </View>
 
-        {/* Heading */}
-
         <Text style={styles.title}>Verify your email</Text>
 
         <Text style={styles.description}>
           We've sent a verification link to:
         </Text>
 
-        <Text style={styles.email}>
-          {Array.isArray(email) ? email[0] : email}
-        </Text>
-
-        {/* Email Sending Warning */}
+        <Text style={styles.email}>{userEmail}</Text>
 
         {emailSent === "false" && (
           <Text style={styles.warning}>
-            Verification email could not be sent. Please try again.
+            Verification email could not be sent. Please tap "Resend" below.
           </Text>
         )}
-
-        {/* Instructions */}
 
         <Text style={styles.instruction}>
           Open your inbox, tap the verification link from Firebase, then return
