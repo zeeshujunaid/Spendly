@@ -1,14 +1,21 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Modal,
+  Alert,
+  ActivityIndicator,
   TextInput,
 } from "react-native";
+
 import Svg, { Path } from "react-native-svg";
+
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+
+import { useAuth, CARD_TYPES } from "../context/Authcontext";
 
 const MAX_CARDS = 3;
 
@@ -19,33 +26,6 @@ const NOTCH_DEPTH = 30;
 
 const money = (n) =>
   "Rs. " + String(n ?? 0).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-
-const CARD_TYPES = {
-  personal: {
-    title: "Personal Expense",
-    icon: "account-outline",
-    color: "#A8E02F",
-    pill: "#C6F25E",
-    text: "#12261C",
-    muted: "#4A6B24",
-  },
-  family: {
-    title: "Family Expense",
-    icon: "account-group-outline",
-    color: "#FFD60A",
-    pill: "#FFE55C",
-    text: "#2B2400",
-    muted: "#7A6A00",
-  },
-  savings: {
-    title: "Saving Goals",
-    icon: "piggy-bank-outline",
-    color: "#8BC5FF",
-    pill: "#B8DCFF",
-    text: "#102D4A",
-    muted: "#416B91",
-  },
-};
 
 const notchPath = (W, H) => {
   const nx = W * 0.58;
@@ -83,91 +63,236 @@ function NotchedCard({ width, height, color }) {
 }
 
 export default function Cards() {
-  // Last card in this array is always the active/front card
-  const [cards, setCards] = useState([]);
+  const { cards, addCard, createFamily, joinFamily, loading, userData } =
+    useAuth();
+
   const [width, setWidth] = useState(0);
 
-  // Modal states
   const [modalVisible, setModalVisible] = useState(false);
-  const [cardName, setCardName] = useState("");
-  const [cardType, setCardType] = useState("personal");
-  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+
+  const [activeCardId, setActiveCardId] = useState(null);
+
+  // Family modal states
+  const [familyModalVisible, setFamilyModalVisible] = useState(false);
+  const [familyMode, setFamilyMode] = useState("menu");
+
+  const [familyName, setFamilyName] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+
+  const [familyBusy, setFamilyBusy] = useState(false);
+  const [createdInviteCode, setCreatedInviteCode] = useState("");
 
   const canAddCard = cards.length < MAX_CARDS;
 
-  const activeCard = cards[cards.length - 1];
+  // =====================================
+  // KEEP ACTIVE CARD VALID
+  // =====================================
 
-  const activeStyle = activeCard ? CARD_TYPES[activeCard.type] : null;
+  useEffect(() => {
+    if (cards.length === 0) {
+      setActiveCardId(null);
+      return;
+    }
 
-  // Add layer takes the first stack position when available
-  const baseTop = canAddCard ? STEP : 0;
+    const activeExists = cards.some((card) => card.type === activeCardId);
+
+    if (!activeExists) {
+      setActiveCardId(cards[cards.length - 1].type);
+    }
+  }, [cards, activeCardId]);
+
+  // =====================================
+  // CARD ORDER
+  // =====================================
+
+  const orderedCards = React.useMemo(() => {
+    if (!activeCardId) return cards;
+
+    const active = cards.find((card) => card.type === activeCardId);
+
+    if (!active) return cards;
+
+    return [...cards.filter((card) => card.type !== activeCardId), active];
+  }, [cards, activeCardId]);
+
+  const canShowAdd = canAddCard;
+
+  const baseTop = canShowAdd ? STEP : 0;
 
   const stackHeight =
-    cards.length === 0
+    orderedCards.length === 0
       ? STEP + FRONT_H
-      : baseTop + (cards.length - 1) * STEP + FRONT_H;
+      : baseTop + (orderedCards.length - 1) * STEP + FRONT_H;
 
-  const openModal = () => {
-    if (!canAddCard) return;
+  // =====================================
+  // AVAILABLE CARD TYPES
+  // =====================================
 
-    setCardName("");
-    setCardType("personal");
-    setDropdownOpen(false);
-    setModalVisible(true);
+  const availableTypes = Object.entries(CARD_TYPES).filter(
+    ([key]) => !cards.some((card) => card.type === key),
+  );
+
+  // =====================================
+  // ADD PERSONAL / SAVINGS CARD
+  // =====================================
+
+  const handleAddCard = async (type) => {
+    if (adding) return;
+
+    try {
+      setAdding(true);
+
+      const result = await addCard(type);
+
+      if (result?.success) {
+        setActiveCardId(type);
+        setModalVisible(false);
+      } else {
+        Alert.alert("Spendly", result?.message || "Unable to add card.");
+      }
+    } catch (error) {
+      console.log("Add card error:", error);
+
+      Alert.alert("Error", error.message || "Something went wrong.");
+    } finally {
+      setAdding(false);
+    }
   };
 
-  // Create a new card and automatically bring it to the front
-  const createCard = () => {
-    const trimmedName = cardName.trim();
+  // =====================================
+  // OPEN FAMILY MODAL
+  // =====================================
 
-    if (!trimmedName || cards.length >= MAX_CARDS) return;
+  const openFamilyModal = () => {
+    if (userData?.familyId) {
+      Alert.alert("Spendly", "You already belong to a family.");
+      return;
+    }
 
-    const newCard = {
-      id: Date.now().toString(),
-      name: trimmedName,
-      type: cardType,
-      amount: 0,
-      change: 0,
-    };
-
-    setCards((prev) => {
-      if (prev.length >= MAX_CARDS) return prev;
-
-      return [...prev, newCard];
-    });
-
+    setFamilyMode("menu");
+    setFamilyModalVisible(true);
     setModalVisible(false);
-    setCardName("");
-    setDropdownOpen(false);
   };
 
-  // Move the selected card to the end of the array
-  // The last card automatically becomes the front card
-  const bringCardToFront = (selectedId) => {
-    setCards((prev) => {
-      const selectedCard = prev.find((card) => card.id === selectedId);
+  // =====================================
+  // CREATE FAMILY
+  // =====================================
 
-      if (!selectedCard) return prev;
+  const handleFamilyCreate = async () => {
+    if (familyBusy) return;
 
-      return [...prev.filter((card) => card.id !== selectedId), selectedCard];
-    });
+    if (!familyName.trim()) {
+      Alert.alert("Spendly", "Please enter your family name.");
+      return;
+    }
+
+    try {
+      setFamilyBusy(true);
+
+      const result = await createFamily(familyName);
+
+      if (result?.success) {
+        setCreatedInviteCode(result.inviteCode);
+        setFamilyName("");
+        setFamilyMode("success");
+        setActiveCardId("family");
+      } else {
+        Alert.alert("Spendly", result?.message || "Unable to create family.");
+      }
+    } catch (error) {
+      console.log("Create family error:", error);
+
+      Alert.alert("Family Error", error.message || "Something went wrong.");
+    } finally {
+      setFamilyBusy(false);
+    }
   };
+
+  // =====================================
+  // JOIN FAMILY
+  // =====================================
+
+  const handleFamilyJoin = async () => {
+    if (familyBusy) return;
+
+    if (!inviteCode.trim()) {
+      Alert.alert("Spendly", "Please enter an invite code.");
+      return;
+    }
+
+    try {
+      setFamilyBusy(true);
+
+      const result = await joinFamily(inviteCode);
+
+      if (result?.success) {
+        setInviteCode("");
+        setFamilyModalVisible(false);
+        setFamilyMode("menu");
+        setActiveCardId("family");
+
+        Alert.alert(
+          "Welcome!",
+          `You successfully joined ${result.familyName}.`,
+        );
+      } else {
+        Alert.alert("Spendly", result?.message || "Unable to join family.");
+      }
+    } catch (error) {
+      console.log("Join family error:", error);
+
+      Alert.alert("Unable to Join", error.message || "Invalid invite code.");
+    } finally {
+      setFamilyBusy(false);
+    }
+  };
+
+  // =====================================
+  // CLOSE FAMILY MODAL
+  // =====================================
+
+  const closeFamilyModal = () => {
+    if (familyBusy) return;
+
+    setFamilyModalVisible(false);
+    setFamilyMode("menu");
+    setFamilyName("");
+    setInviteCode("");
+    setCreatedInviteCode("");
+  };
+
+  // =====================================
+  // LOADING
+  // =====================================
+
+  if (loading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="small" color="#FBBF24" />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.wrap}>
-      {/* Card Stack */}
+      {/* =====================================
+          CARD STACK
+      ===================================== */}
+
       <View
         style={{ height: stackHeight }}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       >
-        {/* Add Card Layer */}
-        {canAddCard && (
+        {/* ADD CARD LAYER */}
+
+        {canShowAdd && (
           <TouchableOpacity
             activeOpacity={0.9}
-            onPress={openModal}
+            onPress={() => setModalVisible(true)}
             style={[
               styles.layer,
-              styles.navy,
+              styles.addLayer,
               {
                 top: 0,
                 height: STEP + FRONT_H,
@@ -178,27 +303,30 @@ export default function Cards() {
             <View style={styles.peekRow}>
               <Text style={styles.addText}>Add new card</Text>
 
-              <View style={[styles.pill, { backgroundColor: "#FFFFFF" }]}>
-                <MaterialCommunityIcons name="plus" size={16} color="#1B2438" />
+              <View style={styles.addPill}>
+                <MaterialCommunityIcons name="plus" size={17} color="#080B14" />
               </View>
             </View>
           </TouchableOpacity>
         )}
 
-        {/* Render All Cards */}
-        {cards.map((card, index) => {
+        {/* EXISTING CARDS */}
+
+        {orderedCards.map((card, index) => {
           const cardStyle = CARD_TYPES[card.type];
 
-          const isActive = index === cards.length - 1;
+          if (!cardStyle) return null;
+
+          const isActive = index === orderedCards.length - 1;
 
           const cardTop = baseTop + index * STEP;
 
           return (
             <TouchableOpacity
-              key={card.id}
+              key={card.type}
               activeOpacity={isActive ? 1 : 0.92}
               disabled={isActive}
-              onPress={() => bringCardToFront(card.id)}
+              onPress={() => setActiveCardId(card.type)}
               style={[
                 styles.layer,
                 {
@@ -215,8 +343,9 @@ export default function Cards() {
               />
 
               {isActive ? (
-                // Active Front Card
                 <View style={styles.frontContent}>
+                  {/* HEADER */}
+
                   <View style={styles.row}>
                     <MaterialCommunityIcons
                       name={cardStyle.icon}
@@ -229,6 +358,8 @@ export default function Cards() {
                     </Text>
                   </View>
 
+                  {/* AMOUNT */}
+
                   <Text
                     style={[styles.amount, { color: cardStyle.text }]}
                     numberOfLines={1}
@@ -236,6 +367,8 @@ export default function Cards() {
                   >
                     {money(card.amount)}
                   </Text>
+
+                  {/* BOTTOM */}
 
                   <View style={styles.frontBottom}>
                     <View style={{ flex: 1 }}>
@@ -259,21 +392,24 @@ export default function Cards() {
                       <View style={styles.row}>
                         <MaterialCommunityIcons
                           name={
-                            card.change > 0 ? "trending-up" : "trending-down"
+                            (card.change ?? 0) > 0
+                              ? "trending-up"
+                              : "trending-down"
                           }
                           size={15}
-                          color={card.change > 0 ? "#C0392B" : "#14794E"}
+                          color={(card.change ?? 0) > 0 ? "#C0392B" : "#14794E"}
                         />
 
                         <Text style={[styles.value, { color: cardStyle.text }]}>
-                          {Math.abs(card.change)}%
+                          {Math.abs(card.change ?? 0)}%
                         </Text>
                       </View>
                     </View>
                   </View>
                 </View>
               ) : (
-                // Back Card: Tap to bring it to the front
+                /* BACK CARD */
+
                 <View style={[styles.peekRow, { paddingTop: 14 }]}>
                   <View style={styles.row}>
                     <MaterialCommunityIcons
@@ -291,7 +427,12 @@ export default function Cards() {
                   </View>
 
                   <View
-                    style={[styles.pill, { backgroundColor: cardStyle.pill }]}
+                    style={[
+                      styles.pill,
+                      {
+                        backgroundColor: cardStyle.pill,
+                      },
+                    ]}
                   >
                     <MaterialCommunityIcons
                       name="chevron-up"
@@ -306,7 +447,10 @@ export default function Cards() {
         })}
       </View>
 
-      {/* Create Card Modal */}
+      {/* =====================================
+          ADD CARD MODAL
+      ===================================== */}
+
       <Modal
         visible={modalVisible}
         transparent
@@ -316,10 +460,12 @@ export default function Cards() {
         <View style={styles.overlay}>
           <View style={styles.modal}>
             <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Create New Card</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalTitle}>Add New Card</Text>
 
-                <Text style={styles.modalSubtitle}>Set up your new wallet</Text>
+                <Text style={styles.modalSubtitle}>
+                  Choose a card to add to your Spendly account.
+                </Text>
               </View>
 
               <TouchableOpacity
@@ -329,96 +475,308 @@ export default function Cards() {
                 <MaterialCommunityIcons
                   name="close"
                   size={20}
-                  color="#1B2438"
+                  color="#F8FAFC"
                 />
               </TouchableOpacity>
             </View>
 
-            {/* Card Name */}
-            <Text style={styles.inputLabel}>Card Name</Text>
+            {/* CARD OPTIONS */}
 
-            <TextInput
-              value={cardName}
-              onChangeText={setCardName}
-              placeholder="e.g. My Personal Wallet"
-              placeholderTextColor="#9CA3AF"
-              style={styles.input}
-              maxLength={30}
-            />
+            {availableTypes.map(([key, item]) => (
+              <TouchableOpacity
+                key={key}
+                activeOpacity={0.8}
+                disabled={adding}
+                style={styles.option}
+                onPress={() => {
+                  if (key === "family") {
+                    openFamilyModal();
+                  } else {
+                    handleAddCard(key);
+                  }
+                }}
+              >
+                <View
+                  style={[styles.optionIcon, { backgroundColor: item.color }]}
+                >
+                  <MaterialCommunityIcons
+                    name={item.icon}
+                    size={23}
+                    color={item.text}
+                  />
+                </View>
 
-            {/* Card Type */}
-            <Text style={styles.inputLabel}>Select Card Type</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.optionTitle}>{item.title}</Text>
 
-            <TouchableOpacity
-              activeOpacity={0.8}
-              style={styles.dropdown}
-              onPress={() => setDropdownOpen(!dropdownOpen)}
-            >
-              <View style={styles.row}>
-                <MaterialCommunityIcons
-                  name={CARD_TYPES[cardType].icon}
-                  size={20}
-                  color="#1B2438"
-                />
+                  <Text style={styles.optionSubtitle}>
+                    {key === "personal"
+                      ? "Track your personal expenses"
+                      : key === "family"
+                        ? "Create or join a family"
+                        : "Track your saving goals"}
+                  </Text>
+                </View>
 
-                <Text style={styles.dropdownText}>
-                  {CARD_TYPES[cardType].title}
-                </Text>
-              </View>
+                {adding ? (
+                  <ActivityIndicator color="#FBBF24" />
+                ) : (
+                  <MaterialCommunityIcons
+                    name="plus-circle-outline"
+                    size={23}
+                    color="#FBBF24"
+                  />
+                )}
+              </TouchableOpacity>
+            ))}
 
-              <MaterialCommunityIcons
-                name={dropdownOpen ? "chevron-up" : "chevron-down"}
-                size={22}
-                color="#64748B"
-              />
-            </TouchableOpacity>
-
-            {dropdownOpen && (
-              <View style={styles.dropdownOptions}>
-                {Object.entries(CARD_TYPES).map(([key, item]) => (
-                  <TouchableOpacity
-                    key={key}
-                    style={styles.option}
-                    onPress={() => {
-                      setCardType(key);
-                      setDropdownOpen(false);
-                    }}
-                  >
-                    <MaterialCommunityIcons
-                      name={item.icon}
-                      size={20}
-                      color="#1B2438"
-                    />
-
-                    <Text style={styles.optionText}>{item.title}</Text>
-
-                    {cardType === key && (
-                      <MaterialCommunityIcons
-                        name="check"
-                        size={19}
-                        color="#16834A"
-                      />
-                    )}
-                  </TouchableOpacity>
-                ))}
-              </View>
+            {availableTypes.length === 0 && (
+              <Text style={styles.emptyText}>
+                You have added all 3 available cards.
+              </Text>
             )}
 
-            {/* Create Button */}
             <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={createCard}
-              disabled={!cardName.trim()}
-              style={[styles.createBtn, !cardName.trim() && { opacity: 0.5 }]}
+              style={styles.cancelBtn}
+              onPress={() => setModalVisible(false)}
+              disabled={adding}
             >
-              <Text style={styles.createBtnText}>Create Card</Text>
-
-              <MaterialCommunityIcons
-                name="arrow-right"
-                size={19}
-                color="#FFFFFF"
-              />
+              <Text style={styles.cancelText}>Cancel</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* =====================================
+          FAMILY MODAL
+      ===================================== */}
+
+      <Modal
+        visible={familyModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeFamilyModal}
+      >
+        <View style={styles.overlay}>
+          <View style={styles.modal}>
+            {/* MENU */}
+
+            {familyMode === "menu" && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.modalTitle}>Family Expense</Text>
+
+                    <Text style={styles.modalSubtitle}>
+                      Create a new family or join an existing family.
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.closeBtn}
+                    onPress={closeFamilyModal}
+                  >
+                    <MaterialCommunityIcons
+                      name="close"
+                      size={20}
+                      color="#F8FAFC"
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.option}
+                  onPress={() => setFamilyMode("create")}
+                >
+                  <MaterialCommunityIcons
+                    name="account-group"
+                    size={25}
+                    color="#FBBF24"
+                  />
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.optionTitle}>Create Family</Text>
+
+                    <Text style={styles.optionSubtitle}>
+                      Create a shared family expense card.
+                    </Text>
+                  </View>
+
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={22}
+                    color="#FBBF24"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.option}
+                  onPress={() => setFamilyMode("join")}
+                >
+                  <MaterialCommunityIcons
+                    name="account-multiple-plus"
+                    size={25}
+                    color="#FBBF24"
+                  />
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.optionTitle}>Join Family</Text>
+
+                    <Text style={styles.optionSubtitle}>
+                      Enter an invite code to join.
+                    </Text>
+                  </View>
+
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={22}
+                    color="#FBBF24"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={closeFamilyModal}
+                >
+                  <Text style={styles.cancelText}>Cancel</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* CREATE FAMILY */}
+
+            {familyMode === "create" && (
+              <>
+                <Text style={styles.modalTitle}>Create Your Family</Text>
+
+                <Text style={styles.modalSubtitle}>
+                  Enter a family name. We will generate a unique invite code.
+                </Text>
+
+                <TextInput
+                  placeholder="Family name"
+                  placeholderTextColor="#64748B"
+                  value={familyName}
+                  onChangeText={setFamilyName}
+                  style={styles.familyInput}
+                  maxLength={40}
+                />
+
+                <TouchableOpacity
+                  style={styles.familyButton}
+                  onPress={handleFamilyCreate}
+                  disabled={familyBusy}
+                >
+                  {familyBusy ? (
+                    <ActivityIndicator color="#080B14" />
+                  ) : (
+                    <Text style={styles.familyButtonText}>Create Family</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => setFamilyMode("menu")}
+                  disabled={familyBusy}
+                >
+                  <Text style={styles.cancelText}>Back</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* JOIN FAMILY */}
+
+            {familyMode === "join" && (
+              <>
+                <Text style={styles.modalTitle}>Join a Family</Text>
+
+                <Text style={styles.modalSubtitle}>
+                  Enter the 16-character invite code shared by your family host.
+                </Text>
+
+                <TextInput
+                  placeholder="Enter invite code"
+                  placeholderTextColor="#64748B"
+                  value={inviteCode}
+                  onChangeText={(value) =>
+                    setInviteCode(value.toUpperCase().replace(/[\s-]/g, ""))
+                  }
+                  style={styles.familyInput}
+                  autoCapitalize="characters"
+                  maxLength={16}
+                />
+
+                <TouchableOpacity
+                  style={styles.familyButton}
+                  onPress={handleFamilyJoin}
+                  disabled={familyBusy}
+                >
+                  {familyBusy ? (
+                    <ActivityIndicator color="#080B14" />
+                  ) : (
+                    <Text style={styles.familyButtonText}>Join Family</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => setFamilyMode("menu")}
+                  disabled={familyBusy}
+                >
+                  <Text style={styles.cancelText}>Back</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* FAMILY CREATED SUCCESS */}
+
+            {familyMode === "success" && (
+              <>
+                <MaterialCommunityIcons
+                  name="check-circle"
+                  size={48}
+                  color="#A8E02F"
+                  style={{
+                    alignSelf: "center",
+                    marginBottom: 12,
+                  }}
+                />
+
+                <Text style={[styles.modalTitle, { textAlign: "center" }]}>
+                  Family Created!
+                </Text>
+
+                <Text style={[styles.modalSubtitle, { textAlign: "center" }]}>
+                  Share this invite code with your family members.
+                </Text>
+
+                <View style={styles.inviteCodeBox}>
+                  <Text style={styles.inviteCodeText}>{createdInviteCode}</Text>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.copyButton}
+                  onPress={() => {
+                    Alert.alert("Invite Code", createdInviteCode);
+                  }}
+                >
+                  <MaterialCommunityIcons
+                    name="content-copy"
+                    size={18}
+                    color="#FBBF24"
+                  />
+
+                  <Text style={styles.copyButtonText}>Show Invite Code</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.familyButton}
+                  onPress={closeFamilyModal}
+                >
+                  <Text style={styles.familyButtonText}>Done</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -428,9 +786,15 @@ export default function Cards() {
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: "#F3F4EC",
     paddingHorizontal: 20,
     paddingBottom: 8,
+  },
+
+  loading: {
+    height: 220,
+    backgroundColor: "#080B14",
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   layer: {
@@ -440,8 +804,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
 
-  navy: {
-    backgroundColor: "#1B2438",
+  addLayer: {
+    backgroundColor: "#182235",
     borderRadius: 24,
     paddingTop: 14,
   },
@@ -465,9 +829,18 @@ const styles = StyleSheet.create({
   },
 
   addText: {
-    color: "#FFFFFF",
+    color: "#F8FAFC",
     fontSize: 14,
     fontWeight: "700",
+  },
+
+  addPill: {
+    width: 46,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "#FBBF24",
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   pill: {
@@ -519,122 +892,165 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
-  // Modal
+  // MODALS
+
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(10, 18, 30, 0.55)",
+    backgroundColor: "rgba(0,0,0,0.75)",
     justifyContent: "center",
     paddingHorizontal: 22,
   },
 
   modal: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#111827",
     borderRadius: 24,
     padding: 22,
+    borderWidth: 1,
+    borderColor: "#293449",
   },
 
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: 25,
+    marginBottom: 24,
+    gap: 12,
   },
 
   modalTitle: {
     fontSize: 21,
     fontWeight: "900",
-    color: "#12172B",
+    color: "#F8FAFC",
   },
 
   modalSubtitle: {
     fontSize: 13,
-    color: "#7B8494",
+    color: "#94A3B8",
     marginTop: 5,
+    lineHeight: 19,
   },
 
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 12,
-    backgroundColor: "#F1F3EF",
+    backgroundColor: "#293449",
     alignItems: "center",
     justifyContent: "center",
-  },
-
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#1B2438",
-    marginBottom: 9,
-  },
-
-  input: {
-    height: 50,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: "#E4E8E0",
-    paddingHorizontal: 14,
-    fontSize: 14,
-    color: "#1B2438",
-    marginBottom: 20,
-  },
-
-  dropdown: {
-    height: 50,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: "#E4E8E0",
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  dropdownText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#1B2438",
-  },
-
-  dropdownOptions: {
-    borderWidth: 1,
-    borderColor: "#E4E8E0",
-    borderRadius: 13,
-    marginTop: 7,
-    overflow: "hidden",
   },
 
   option: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F0F1ED",
+    gap: 13,
+    padding: 13,
+    borderRadius: 16,
+    backgroundColor: "#0D1422",
+    borderWidth: 1,
+    borderColor: "#293449",
+    marginBottom: 11,
   },
 
-  optionText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#1B2438",
-  },
-
-  createBtn: {
-    height: 52,
-    backgroundColor: "#1B2438",
-    borderRadius: 14,
-    marginTop: 25,
-    flexDirection: "row",
-    justifyContent: "center",
+  optionIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 13,
     alignItems: "center",
-    gap: 9,
+    justifyContent: "center",
   },
 
-  createBtnText: {
-    color: "#FFFFFF",
-    fontSize: 15,
+  optionTitle: {
+    color: "#F8FAFC",
+    fontSize: 14,
     fontWeight: "800",
+  },
+
+  optionSubtitle: {
+    color: "#94A3B8",
+    fontSize: 11,
+    marginTop: 4,
+  },
+
+  emptyText: {
+    color: "#94A3B8",
+    textAlign: "center",
+    paddingVertical: 15,
+  },
+
+  cancelBtn: {
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#293449",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+
+  cancelText: {
+    color: "#F8FAFC",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  // FAMILY INPUT
+
+  familyInput: {
+    height: 52,
+    backgroundColor: "#0D1422",
+    borderWidth: 1,
+    borderColor: "#293449",
+    borderRadius: 14,
+    paddingHorizontal: 15,
+    color: "#F8FAFC",
+    fontSize: 14,
+    marginTop: 20,
+    marginBottom: 15,
+  },
+
+  familyButton: {
+    height: 50,
+    backgroundColor: "#FBBF24",
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 12,
+  },
+
+  familyButtonText: {
+    color: "#080B14",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+
+  inviteCodeBox: {
+    backgroundColor: "#0D1422",
+    borderWidth: 1,
+    borderColor: "#FBBF24",
+    borderRadius: 14,
+    padding: 18,
+    marginTop: 20,
+    alignItems: "center",
+  },
+
+  inviteCodeText: {
+    color: "#FBBF24",
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 2,
+  },
+
+  copyButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    padding: 12,
+    marginTop: 5,
+  },
+
+  copyButtonText: {
+    color: "#FBBF24",
+    fontWeight: "700",
+    fontSize: 13,
   },
 });
