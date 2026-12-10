@@ -1,122 +1,153 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { colors } from "./constant/theme";
 
-const features = [
-  { icon: "wallet-outline", text: "Income aur expenses ek jagah track karo" },
-  { icon: "chart-donut", text: "Budgets aur smart alerts" },
-  { icon: "flag-checkered", text: "Savings goals ki progress dekho" },
-];
+import React, { useEffect, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Animated,
+  TouchableOpacity,
+} from "react-native";
+import { useRouter } from "expo-router";
+
 
 export default function Welcome() {
   const router = useRouter();
+  const [typedText, setTypedText] = useState("");
+
+  const dollarScale = useRef(new Animated.Value(0.3)).current;
+  const dollarOpacity = useRef(new Animated.Value(0)).current;
+
+  const introOpacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    let typingTimeout;
+
+    
+    Animated.parallel([
+      Animated.spring(dollarScale, {
+        toValue: 1,
+        friction: 5,
+        tension: 50,
+        useNativeDriver: true,
+      }),
+
+      Animated.timing(dollarOpacity, {
+        toValue: 1,
+        duration: 700,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      // Wait 2 seconds
+      typingTimeout = setTimeout(() => {
+        // Hide big dollar
+        Animated.timing(dollarOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }).start(() => {
+          // Start typing Spendly
+          const text = "$pendly";
+          let index = 0;
+
+          const typeNextLetter = () => {
+            if (index < text.length) {
+              setTypedText(text.slice(0, index + 1));
+              index++;
+
+              typingTimeout = setTimeout(typeNextLetter, 180);
+            }
+          };
+
+          typeNextLetter();
+        });
+      }, 2000);
+    });
+
+    return () => {
+      clearTimeout(typingTimeout);
+    };
+  }, []);
+
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.hero}>
-        <View style={styles.logo}>
-          <MaterialCommunityIcons name="wallet" size={46} color="#fff" />
-        </View>
-        <Text style={styles.brand}>Spendly</Text>
-        <Text style={styles.tagline}>Track smarter. Spend better.</Text>
-      </View>
+    <View style={styles.container}>
+      {/* Big Golden Dollar */}
+      <Animated.Text
+        style={[
+          styles.dollar,
+          {
+            opacity: dollarOpacity,
+            transform: [{ scale: dollarScale }],
+          },
+        ]}
+      >
+        $
+      </Animated.Text>
 
-      <View style={styles.features}>
-        {features.map((f) => (
-          <View key={f.text} style={styles.feature}>
-            <View style={styles.fIcon}>
-              <MaterialCommunityIcons
-                name={f.icon}
-                size={22}
-                color={colors.primaryDark}
-              />
-            </View>
-            <Text style={styles.fText}>{f.text}</Text>
-          </View>
-        ))}
+      {/* Letter by Letter Branding */}
+      <View style={styles.brandContainer}>
+        {typedText.length > 0 && (
+          <Text style={styles.brand}>
+            <Text style={styles.gold}>
+              {typedText.charAt(0)}
+            </Text>
+            <Text style={styles.white}>
+              {typedText.slice(1)}
+            </Text>
+            <Text style={styles.cursor}>|</Text>
+          </Text>
+        )}
       </View>
+      <TouchableOpacity onPress={() => router.push("/(auth)/Login")}>
+        <Text>
+          Next
+        </Text>
+      </TouchableOpacity>
+    </View>
 
-      <View style={styles.bottom}>
-        <TouchableOpacity
-          style={styles.primary}
-          onPress={() => router.push("/Signup")}
-        >
-          <Text style={styles.primaryText}>Get Started</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.secondary}
-          onPress={() => router.push("/Login")}
-        >
-          <Text style={styles.secondaryText}>I already have an account</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.replace("/(tabs)/Home")}>
-          <Text style={styles.skip}>Skip for now</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
+  container: {
     flex: 1,
-    backgroundColor: colors.bg,
-    padding: 24,
-    justifyContent: "space-between",
-  },
-  hero: { alignItems: "center", marginTop: 60 },
-  logo: {
-    width: 96,
-    height: 96,
-    borderRadius: 30,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 6,
-    shadowColor: colors.primaryDark,
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-  },
-  brand: { fontSize: 38, fontWeight: "800", color: colors.text, marginTop: 20 },
-  tagline: { fontSize: 15, color: colors.muted, marginTop: 6 },
-  features: { gap: 14 },
-  feature: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    backgroundColor: colors.card,
-    padding: 14,
-    borderRadius: 18,
-  },
-  fIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: colors.primarySoft,
+    backgroundColor: "#080B14",
     alignItems: "center",
     justifyContent: "center",
   },
-  fText: { flex: 1, fontSize: 14, fontWeight: "600", color: colors.text },
-  bottom: { gap: 12, alignItems: "center" },
-  primary: {
-    width: "100%",
-    backgroundColor: colors.primary,
-    paddingVertical: 16,
-    borderRadius: 16,
+
+  dollar: {
+    position: "absolute",
+    fontSize: 125,
+    fontWeight: "900",
+    color: "#FBBF24",
+    textShadowColor: "#FBBF24",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 30,
+  },
+
+  brandContainer: {
+    minHeight: 85,
+    justifyContent: "center",
     alignItems: "center",
   },
-  primaryText: { color: "#fff", fontSize: 16, fontWeight: "800" },
-  secondary: {
-    width: "100%",
-    paddingVertical: 15,
-    borderRadius: 16,
-    alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: colors.primary,
+
+  brand: {
+    fontSize: 65,
+    fontWeight: "900",
+    letterSpacing: -2,
   },
-  secondaryText: { color: colors.primaryDark, fontSize: 15, fontWeight: "700" },
-  skip: { color: colors.muted, fontSize: 13, marginTop: 4 },
+
+  gold: {
+    color: "#FBBF24",
+  },
+
+  white: {
+    color: "#FFFFFF",
+  },
+
+  cursor: {
+    color: "#FBBF24",
+    fontWeight: "300",
+  },
 });
