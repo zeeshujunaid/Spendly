@@ -1,5 +1,4 @@
-import React, { useState } from "react";
-
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +9,8 @@ import {
   Platform,
   StyleSheet,
   ActivityIndicator,
-  Alert,
+  Animated,
+  Easing,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,30 +26,51 @@ import {
 import { auth } from "../Utils/Firebase";
 
 const colors = {
-  primary: "#10B981",
-  primaryDark: "#047857",
-  bg: "#F6F8FA",
-  card: "#FFFFFF",
-  text: "#0F172A",
-  muted: "#64748B",
-  border: "#E2E8F0",
+  primary: "#FBBF24",
+  primaryDark: "#D99A08",
+  bg: "#080B14",
+  card: "#111827",
+  input: "#0D1422",
+  text: "#F8FAFC",
+  muted: "#94A3B8",
+  border: "#293449",
+  goldSoft: "#33280F",
 };
 
 export default function Signup() {
   const router = useRouter();
 
   const [name, setName] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
 
-  const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // =========================================
-  // SIGNUP
-  // =========================================
+  // Entrance animation
+  const screenOpacity = useRef(new Animated.Value(0)).current;
+  const screenTranslate = useRef(new Animated.Value(25)).current;
 
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(screenOpacity, {
+        toValue: 1,
+        duration: 700,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(screenTranslate, {
+        toValue: 0,
+        duration: 700,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  // SIGNUP
   const handleSignup = async () => {
     if (loading) return;
 
@@ -57,25 +78,24 @@ export default function Signup() {
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanName || !cleanEmail || !password || !confirm) {
-      Alert.alert("Missing fields", "Please fill in all fields.");
+      alert("Please fill in all fields.");
       return;
     }
 
     if (password.length < 6) {
-      Alert.alert("Weak password", "Password must be at least 6 characters.");
+      alert("Password must be at least 6 characters.");
       return;
     }
 
     if (password !== confirm) {
-      Alert.alert("Password mismatch", "Both passwords must match.");
+      alert("Both passwords must match.");
       return;
     }
 
     try {
       setLoading(true);
 
-      // 1. Create Firebase Authentication account
-
+      // 1. Create Firebase account
       const credential = await createUserWithEmailAndPassword(
         auth,
         cleanEmail,
@@ -84,10 +104,7 @@ export default function Signup() {
 
       const user = credential.user;
 
-      // 2. Save user's name in Firebase Auth profile
-      //    (in its own try/catch: if this fails, the account already exists,
-      //     so we must still continue to email verification)
-
+      // 2. Save name in Firebase Auth
       try {
         await updateProfile(user, {
           displayName: cleanName,
@@ -101,7 +118,6 @@ export default function Signup() {
       }
 
       // 3. Send verification email
-
       let emailSent = true;
 
       try {
@@ -116,9 +132,7 @@ export default function Signup() {
         );
       }
 
-      // 4. Navigate to VerifyEmail
-      //    NOTE: path must match your file name exactly (Verifyemail.js)
-
+      // 4. Navigate to verification screen
       router.replace({
         pathname: "/Verifyemail",
         params: {
@@ -134,8 +148,7 @@ export default function Signup() {
 
       switch (error.code) {
         case "auth/email-already-in-use":
-          message =
-            "This email is already registered. Please login. If you never verified it, login will take you to verification.";
+          message = "This email is already registered. Please login.";
           break;
 
         case "auth/invalid-email":
@@ -155,15 +168,11 @@ export default function Signup() {
           break;
       }
 
-      Alert.alert("Signup failed", message);
+      alert(`Signup failed\n\n${message}`);
     } finally {
       setLoading(false);
     }
   };
-
-  // =========================================
-  // UI
-  // =========================================
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -176,175 +185,200 @@ export default function Signup() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Back Button */}
-
-          <TouchableOpacity
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/Login")
-            }
-            style={styles.back}
-            disabled={loading}
+          <Animated.View
+            style={{
+              opacity: screenOpacity,
+              transform: [{ translateY: screenTranslate }],
+            }}
           >
-            <MaterialCommunityIcons
-              name="arrow-left"
-              size={24}
-              color={colors.text}
-            />
-          </TouchableOpacity>
+            {/* Branding */}
+            <View style={styles.header}>
+              <View style={styles.logo}>
+                <Text style={styles.logoDollar}>$</Text>
+              </View>
 
-          {/* Heading */}
+              <Text style={styles.brand}>
+                <Text style={styles.gold}>$</Text>
+                <Text style={styles.brandWhite}>pendly</Text>
+              </Text>
 
-          <Text style={styles.title}>Create account</Text>
+              <Text style={styles.tagline}>Track smarter. Spend better.</Text>
+            </View>
 
-          <Text style={styles.sub}>
-            Apne paise smartly manage karna shuru karo
-          </Text>
+            {/* Heading */}
+            <View style={styles.heading}>
+              <Text style={styles.title}>Create account</Text>
+              <Text style={styles.sub}>Start managing your money smarter.</Text>
+            </View>
 
-          {/* Name */}
+            {/* Signup Form */}
+            <View style={styles.form}>
+              {/* Name */}
+              <Text style={styles.label}>Full name</Text>
 
-          <Text style={styles.label}>Full name</Text>
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="account-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="account-outline"
-              size={20}
-              color={colors.muted}
-            />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Your full name"
+                  placeholderTextColor={colors.muted}
+                  value={name}
+                  onChangeText={setName}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  editable={!loading}
+                />
+              </View>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Your full name"
-              placeholderTextColor={colors.muted}
-              value={name}
-              onChangeText={setName}
-              autoCapitalize="words"
-              autoCorrect={false}
-              editable={!loading}
-            />
-          </View>
+              {/* Email */}
+              <Text style={styles.label}>Email address</Text>
 
-          {/* Email */}
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="email-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-          <Text style={styles.label}>Email</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="you@example.com"
+                  placeholderTextColor={colors.muted}
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  editable={!loading}
+                />
+              </View>
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="email-outline"
-              size={20}
-              color={colors.muted}
-            />
+              {/* Password */}
+              <Text style={styles.label}>Password</Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="you@example.com"
-              placeholderTextColor={colors.muted}
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              editable={!loading}
-            />
-          </View>
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="lock-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-          {/* Password */}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Create password"
+                  placeholderTextColor={colors.muted}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  editable={!loading}
+                />
 
-          <Text style={styles.label}>Password</Text>
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  disabled={loading}
+                  activeOpacity={0.7}
+                >
+                  <MaterialCommunityIcons
+                    name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    size={21}
+                    color={colors.muted}
+                  />
+                </TouchableOpacity>
+              </View>
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="lock-outline"
-              size={20}
-              color={colors.muted}
-            />
+              {/* Confirm Password */}
+              <Text style={styles.label}>Confirm password</Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="••••••••"
-              placeholderTextColor={colors.muted}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!show}
-              autoCapitalize="none"
-              editable={!loading}
-            />
-          </View>
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="lock-check-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-          {/* Confirm Password */}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Confirm password"
+                  placeholderTextColor={colors.muted}
+                  value={confirm}
+                  onChangeText={setConfirm}
+                  secureTextEntry={!showConfirm}
+                  autoCapitalize="none"
+                  editable={!loading}
+                />
 
-          <Text style={styles.label}>Confirm password</Text>
+                <TouchableOpacity
+                  onPress={() => setShowConfirm(!showConfirm)}
+                  disabled={loading}
+                  activeOpacity={0.7}
+                >
+                  <MaterialCommunityIcons
+                    name={showConfirm ? "eye-off-outline" : "eye-outline"}
+                    size={21}
+                    color={colors.muted}
+                  />
+                </TouchableOpacity>
+              </View>
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="lock-check-outline"
-              size={20}
-              color={colors.muted}
-            />
+              {/* Create Account */}
+              <TouchableOpacity
+                style={[styles.btn, loading && styles.disabledBtn]}
+                onPress={handleSignup}
+                disabled={loading}
+                activeOpacity={0.8}
+              >
+                {loading ? (
+                  <ActivityIndicator color={colors.bg} />
+                ) : (
+                  <>
+                    <Text style={styles.btnText}>Create Account</Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="••••••••"
-              placeholderTextColor={colors.muted}
-              value={confirm}
-              onChangeText={setConfirm}
-              secureTextEntry={!show}
-              autoCapitalize="none"
-              editable={!loading}
-            />
-          </View>
+                    <MaterialCommunityIcons
+                      name="arrow-right"
+                      size={21}
+                      color={colors.bg}
+                    />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
 
-          {/* Show Password */}
+            {/* Footer */}
+            <View style={styles.footer}>
+              <Text style={styles.footerText}>Already have an account? </Text>
 
-          <TouchableOpacity
-            style={styles.showRow}
-            onPress={() => setShow(!show)}
-            disabled={loading}
-          >
-            <MaterialCommunityIcons
-              name={show ? "checkbox-marked" : "checkbox-blank-outline"}
-              size={22}
-              color={colors.primaryDark}
-            />
+              <TouchableOpacity
+                onPress={() => router.replace("/Login")}
+                disabled={loading}
+              >
+                <Text style={styles.link}>Login</Text>
+              </TouchableOpacity>
+            </View>
 
-            <Text style={styles.showText}>Show password</Text>
-          </TouchableOpacity>
+            {/* Security */}
+            <View style={styles.security}>
+              <MaterialCommunityIcons
+                name="shield-check-outline"
+                size={16}
+                color={colors.primary}
+              />
 
-          {/* Signup Button */}
-
-          <TouchableOpacity
-            style={[styles.btn, loading && styles.disabledBtn]}
-            onPress={handleSignup}
-            disabled={loading}
-            activeOpacity={0.8}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.btnText}>Create Account</Text>
-            )}
-          </TouchableOpacity>
-
-          {/* Footer */}
-
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Pehle se account hai? </Text>
-
-            <TouchableOpacity
-              onPress={() => router.replace("/Login")}
-              disabled={loading}
-            >
-              <Text style={styles.link}>Login</Text>
-            </TouchableOpacity>
-          </View>
+              <Text style={styles.securityText}>
+                Your financial data stays private
+              </Text>
+            </View>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-// =========================================
-// STYLES
-// =========================================
 
 const styles = StyleSheet.create({
   safe: {
@@ -354,48 +388,102 @@ const styles = StyleSheet.create({
 
   container: {
     flexGrow: 1,
-    padding: 24,
+    paddingHorizontal: 25,
+    paddingVertical: 25,
     paddingBottom: 40,
   },
 
-  back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.card,
+  // Branding
+  header: {
+    alignItems: "center",
+    marginBottom: 30,
+  },
+
+  logo: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    backgroundColor: colors.goldSoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 24,
+    marginBottom: 11,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+  },
+
+  logoDollar: {
+    fontSize: 43,
+    fontWeight: "900",
+    color: colors.primary,
+  },
+
+  brand: {
+    fontSize: 35,
+    fontWeight: "900",
+    letterSpacing: -1.5,
+  },
+
+  gold: {
+    color: colors.primary,
+  },
+
+  brandWhite: {
+    color: colors.text,
+  },
+
+  tagline: {
+    fontSize: 12,
+    color: colors.muted,
+    marginTop: 5,
+    letterSpacing: 0.5,
+  },
+
+  // Heading
+  heading: {
+    marginBottom: 19,
   },
 
   title: {
     fontSize: 28,
-    fontWeight: "800",
+    fontWeight: "900",
     color: colors.text,
   },
 
   sub: {
-    fontSize: 14,
+    fontSize: 13,
     color: colors.muted,
     marginTop: 6,
-    marginBottom: 20,
+  },
+
+  // Form
+  form: {
+    backgroundColor: colors.card,
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
 
   label: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "700",
     color: colors.text,
     marginBottom: 8,
-    marginTop: 14,
+    marginTop: 13,
   },
 
   field: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.card,
+    backgroundColor: colors.input,
     borderRadius: 14,
     paddingHorizontal: 14,
-    gap: 10,
+    gap: 11,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -403,30 +491,39 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     paddingVertical: 14,
-    fontSize: 15,
+    fontSize: 14,
     color: colors.text,
   },
 
   showRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 14,
+    gap: 9,
+    marginTop: 16,
   },
 
   showText: {
     color: colors.muted,
     fontSize: 13,
+    fontWeight: "600",
   },
 
+  // Button
   btn: {
     marginTop: 24,
     backgroundColor: colors.primary,
     paddingVertical: 16,
-    borderRadius: 16,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 54,
+    flexDirection: "row",
+    gap: 10,
+    minHeight: 55,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
   },
 
   disabledBtn: {
@@ -434,23 +531,39 @@ const styles = StyleSheet.create({
   },
 
   btnText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "800",
+    color: colors.bg,
+    fontSize: 15,
+    fontWeight: "900",
   },
 
+  // Footer
   footer: {
     flexDirection: "row",
     justifyContent: "center",
-    marginTop: 24,
+    marginTop: 25,
   },
 
   footerText: {
     color: colors.muted,
+    fontSize: 13,
   },
 
   link: {
-    color: colors.primaryDark,
-    fontWeight: "800",
+    color: colors.primary,
+    fontWeight: "900",
+    fontSize: 13,
+  },
+
+  security: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+    marginTop: 23,
+  },
+
+  securityText: {
+    color: colors.muted,
+    fontSize: 11,
   },
 });

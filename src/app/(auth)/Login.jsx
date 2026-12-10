@@ -1,5 +1,4 @@
-import React, { useState } from "react";
-
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,6 +9,8 @@ import {
   Platform,
   StyleSheet,
   ActivityIndicator,
+  Animated,
+  Easing,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -24,17 +25,16 @@ import { auth, firestore } from "../Utils/Firebase";
 import Toast from "react-native-toast-message";
 
 const colors = {
-  primary: "#10B981",
-  primaryDark: "#047857",
-  bg: "#F6F8FA",
-  card: "#FFFFFF",
-  text: "#0F172A",
-  muted: "#64748B",
+  primary: "#FBBF24",
+  primaryDark: "#D99A08",
+  bg: "#080B14",
+  card: "#111827",
+  input: "#0D1422",
+  text: "#F8FAFC",
+  muted: "#94A3B8",
+  border: "#293449",
+  goldSoft: "#33280F",
 };
-
-// =========================================
-// TIMEOUT HELPER
-// =========================================
 
 const withTimeout = (promise, label, ms = 15000) => {
   let timer;
@@ -58,11 +58,28 @@ export default function Login() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // =========================================
-  // MAKE SURE FIRESTORE PROFILE EXISTS
-  // (covers users who verified but profile save failed earlier)
-  // =========================================
+  // Entrance animation
+  const screenOpacity = useRef(new Animated.Value(0)).current;
+  const screenTranslate = useRef(new Animated.Value(25)).current;
 
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(screenOpacity, {
+        toValue: 1,
+        duration: 700,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(screenTranslate, {
+        toValue: 0,
+        duration: 700,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  // Ensure Firestore profile exists
   const ensureProfile = async (user) => {
     try {
       const ref = doc(firestore, "users", user.uid);
@@ -85,15 +102,11 @@ export default function Login() {
         console.log("LOGIN: Missing profile created");
       }
     } catch (error) {
-      // Don't block login because of this. Just log it.
       console.log("ENSURE PROFILE ERROR:", error.code, error.message);
     }
   };
 
-  // =========================================
-  // LOGIN
-  // =========================================
-
+  // Login
   const handleLogin = async () => {
     if (loading) return;
 
@@ -111,8 +124,6 @@ export default function Login() {
     try {
       setLoading(true);
 
-      // 1. AUTHENTICATE: check email + password with Firebase
-
       const userCredential = await withTimeout(
         signInWithEmailAndPassword(auth, cleanEmail, password),
         "Login",
@@ -121,12 +132,9 @@ export default function Login() {
 
       const user = userCredential?.user;
 
-      // Make sure authentication really succeeded
       if (!user || !auth.currentUser) {
         throw new Error("Authentication failed. Please try again.");
       }
-
-      // 2. Refresh user data so emailVerified is up to date
 
       try {
         await withTimeout(reload(user), "Refreshing account");
@@ -139,8 +147,6 @@ export default function Login() {
       }
 
       const currentUser = auth.currentUser || user;
-
-      // 3. NOT VERIFIED -> send to Verify Email screen
 
       if (!currentUser.emailVerified) {
         Toast.show({
@@ -160,11 +166,7 @@ export default function Login() {
         return;
       }
 
-      // 4. VERIFIED -> refresh token so Firestore rules see email_verified
-
       await withTimeout(currentUser.getIdToken(true), "Refreshing session");
-
-      // 5. Make sure the Firestore profile exists
 
       await ensureProfile(currentUser);
 
@@ -196,9 +198,7 @@ export default function Login() {
         message = "Too many attempts. Please try again later.";
       }
 
-      // If login failed halfway, make sure nobody stays half signed-in
       try {
-        // (the "not verified" redirect returns earlier, so it never gets here)
         if (auth.currentUser) {
           await signOut(auth);
         }
@@ -216,10 +216,6 @@ export default function Login() {
     }
   };
 
-  // =========================================
-  // UI
-  // =========================================
-
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
@@ -229,114 +225,151 @@ export default function Login() {
         <ScrollView
           contentContainerStyle={styles.container}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.back}
-            disabled={loading}
+          <Animated.View
+            style={{
+              opacity: screenOpacity,
+              transform: [{ translateY: screenTranslate }],
+            }}
           >
-            <MaterialCommunityIcons
-              name="arrow-left"
-              size={24}
-              color={colors.text}
-            />
-          </TouchableOpacity>
+            {/* Branding */}
+            <View style={styles.header}>
+              <View style={styles.logo}>
+                <Text style={styles.logoDollar}>$</Text>
+              </View>
 
-          <Text style={styles.title}>Welcome back 👋</Text>
+              <Text style={styles.brand}>
+                <Text style={styles.gold}>$</Text>
+                <Text style={styles.brandWhite}>pendly</Text>
+              </Text>
 
-          <Text style={styles.sub}>Apne Spendly account mein login karo</Text>
+              <Text style={styles.tagline}>Track smarter. Spend better.</Text>
+            </View>
 
-          <Text style={styles.label}>Email</Text>
+            {/* Heading */}
+            <View style={styles.heading}>
+              <Text style={styles.title}>Welcome back!</Text>
+              <Text style={styles.sub}>
+                Login to manage your money smarter.
+              </Text>
+            </View>
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="email-outline"
-              size={20}
-              color={colors.muted}
-            />
+            {/* Form */}
+            <View style={styles.form}>
+              <Text style={styles.label}>Email address</Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="you@example.com"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoCorrect={false}
-              value={email}
-              onChangeText={setEmail}
-              editable={!loading}
-            />
-          </View>
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="email-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-          <Text style={styles.label}>Password</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="you@example.com"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  autoCorrect={false}
+                  value={email}
+                  onChangeText={setEmail}
+                  editable={!loading}
+                />
+              </View>
 
-          <View style={styles.field}>
-            <MaterialCommunityIcons
-              name="lock-outline"
-              size={20}
-              color={colors.muted}
-            />
+              <Text style={styles.label}>Password</Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="••••••••"
-              placeholderTextColor={colors.muted}
-              secureTextEntry={!show}
-              autoCapitalize="none"
-              value={password}
-              onChangeText={setPassword}
-              editable={!loading}
-            />
+              <View style={styles.field}>
+                <MaterialCommunityIcons
+                  name="lock-outline"
+                  size={21}
+                  color={colors.primary}
+                />
 
-            <TouchableOpacity onPress={() => setShow(!show)} disabled={loading}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your password"
+                  placeholderTextColor={colors.muted}
+                  secureTextEntry={!show}
+                  autoCapitalize="none"
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!loading}
+                />
+
+                <TouchableOpacity
+                  onPress={() => setShow(!show)}
+                  disabled={loading}
+                >
+                  <MaterialCommunityIcons
+                    name={show ? "eye-off-outline" : "eye-outline"}
+                    size={21}
+                    color={colors.muted}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={styles.forgot}
+                onPress={() => router.push("/ForgotPassword")}
+                disabled={loading}
+              >
+                <Text style={styles.forgotText}>Forgot password?</Text>
+              </TouchableOpacity>
+
+              {/* Login Button */}
+              <TouchableOpacity
+                style={[styles.btn, loading && { opacity: 0.7 }]}
+                onPress={handleLogin}
+                disabled={loading}
+                activeOpacity={0.8}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#080B14" />
+                ) : (
+                  <>
+                    <Text style={styles.btnText}>Login</Text>
+                    <MaterialCommunityIcons
+                      name="arrow-right"
+                      size={21}
+                      color="#080B14"
+                    />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {/* Footer */}
+            <View style={styles.footer}>
+              <Text style={styles.footerText}>Don't have an account? </Text>
+
+              <TouchableOpacity
+                onPress={() => router.replace("/Signup")}
+                disabled={loading}
+              >
+                <Text style={styles.link}>Sign up</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Security */}
+            <View style={styles.security}>
               <MaterialCommunityIcons
-                name={show ? "eye-off-outline" : "eye-outline"}
-                size={20}
-                color={colors.muted}
+                name="shield-check-outline"
+                size={16}
+                color={colors.primary}
               />
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity
-            style={styles.forgot}
-            onPress={() => router.push("/ForgotPassword")}
-            disabled={loading}
-          >
-            <Text style={styles.forgotText}>Forgot password?</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.btn, loading && { opacity: 0.7 }]}
-            onPress={handleLogin}
-            disabled={loading}
-            activeOpacity={0.8}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.btnText}>Login</Text>
-            )}
-          </TouchableOpacity>
-
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Account nahi hai? </Text>
-
-            <TouchableOpacity
-              onPress={() => router.replace("/Signup")}
-              disabled={loading}
-            >
-              <Text style={styles.link}>Sign up</Text>
-            </TouchableOpacity>
-          </View>
+              <Text style={styles.securityText}>
+                Your financial data stays private
+              </Text>
+            </View>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-// =========================================
-// STYLES
-// =========================================
 
 const styles = StyleSheet.create({
   safe: {
@@ -345,99 +378,177 @@ const styles = StyleSheet.create({
   },
 
   container: {
-    padding: 24,
     flexGrow: 1,
     justifyContent: "center",
+    paddingHorizontal: 25,
+    paddingVertical: 30,
   },
 
-  back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.card,
+  // Branding
+  header: {
+    alignItems: "center",
+    marginBottom: 42,
+  },
+
+  logo: {
+    width: 76,
+    height: 76,
+    borderRadius: 25,
+    backgroundColor: colors.goldSoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 24,
+    marginBottom: 14,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+  },
+
+  logoDollar: {
+    fontSize: 48,
+    fontWeight: "900",
+    color: colors.primary,
+  },
+
+  brand: {
+    fontSize: 37,
+    fontWeight: "900",
+    letterSpacing: -1.5,
+  },
+
+  gold: {
+    color: colors.primary,
+  },
+
+  brandWhite: {
+    color: colors.text,
+  },
+
+  tagline: {
+    fontSize: 13,
+    color: colors.muted,
+    marginTop: 6,
+    letterSpacing: 0.5,
+  },
+
+  // Heading
+  heading: {
+    marginBottom: 25,
   },
 
   title: {
-    fontSize: 28,
-    fontWeight: "800",
+    fontSize: 29,
+    fontWeight: "900",
     color: colors.text,
   },
 
   sub: {
     fontSize: 14,
     color: colors.muted,
-    marginTop: 6,
-    marginBottom: 24,
+    marginTop: 7,
+  },
+
+  // Form
+  form: {
+    backgroundColor: colors.card,
+    borderRadius: 24,
+    padding: 19,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
 
   label: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "700",
     color: colors.text,
-    marginBottom: 8,
-    marginTop: 14,
+    marginBottom: 9,
+    marginTop: 13,
   },
 
   field: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.card,
+    backgroundColor: colors.input,
     borderRadius: 14,
     paddingHorizontal: 14,
-    gap: 10,
+    gap: 11,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: colors.border,
   },
 
   input: {
     flex: 1,
-    paddingVertical: 14,
-    fontSize: 15,
+    paddingVertical: 15,
+    fontSize: 14,
     color: colors.text,
   },
 
   forgot: {
     alignSelf: "flex-end",
-    marginTop: 12,
+    marginTop: 15,
   },
 
   forgotText: {
-    color: colors.primaryDark,
+    color: colors.primary,
     fontWeight: "700",
     fontSize: 13,
   },
 
+  // Button
   btn: {
-    marginTop: 24,
+    marginTop: 27,
     backgroundColor: colors.primary,
-    paddingVertical: 16,
-    borderRadius: 16,
+    paddingVertical: 17,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 54,
+    flexDirection: "row",
+    gap: 10,
+    minHeight: 56,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
   },
 
   btnText: {
-    color: "#fff",
+    color: colors.bg,
     fontSize: 16,
-    fontWeight: "800",
+    fontWeight: "900",
   },
 
+  // Footer
   footer: {
     flexDirection: "row",
     justifyContent: "center",
-    marginTop: 24,
+    marginTop: 29,
   },
 
   footerText: {
     color: colors.muted,
+    fontSize: 14,
   },
 
   link: {
-    color: colors.primaryDark,
-    fontWeight: "800",
+    color: colors.primary,
+    fontWeight: "900",
+    fontSize: 14,
+  },
+
+  security: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+    marginTop: 27,
+  },
+
+  securityText: {
+    color: colors.muted,
+    fontSize: 11,
   },
 });
