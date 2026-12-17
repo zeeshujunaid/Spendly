@@ -97,7 +97,7 @@ export default function Welcome() {
           </Text>
         )}
       </View>
-      <TouchableOpacity onPress={() => router.push("/(auth)/Login")}>
+      <TouchableOpacity onPress={() => router.push("/(tabs)/Home")}>
         <Text>
           Next
         </Text>
